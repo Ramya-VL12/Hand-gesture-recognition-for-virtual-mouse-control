@@ -1,0 +1,275 @@
+package internship;
+
+import org.opencv.core.*;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.videoio.VideoCapture;
+import org.opencv.highgui.HighGui;
+
+import java.awt.Dimension;
+import java.awt.Robot;
+import java.awt.Toolkit;
+import java.awt.event.InputEvent;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class VirtualMouseGesture {
+
+    static {
+        System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        
+        VideoCapture camera = new VideoCapture(0);
+
+        if (!camera.isOpened()) {
+            System.out.println("Camera not detected!");
+            return;
+        }
+
+        
+        Robot robot = new Robot();
+
+        
+        Dimension screenSize =
+                Toolkit.getDefaultToolkit().getScreenSize();
+
+        int screenWidth = screenSize.width;
+        int screenHeight = screenSize.height;
+
+        
+        Mat frame = new Mat();
+        Mat hsv = new Mat();
+        Mat mask = new Mat();
+
+        
+        int smoothX = 0;
+        int smoothY = 0;
+
+        
+        long lastClickTime = 0;
+
+        while (true) {
+
+            
+            camera.read(frame);
+
+            if (frame.empty())
+                break;
+
+           
+            Core.flip(frame, frame, 1);
+
+            
+            Imgproc.cvtColor(frame,
+                    hsv,
+                    Imgproc.COLOR_BGR2HSV);
+
+            
+            Scalar lowerSkin =
+                    new Scalar(0, 40, 70);
+
+            Scalar upperSkin =
+                    new Scalar(25, 255, 255);
+
+            
+            Core.inRange(hsv,
+                    lowerSkin,
+                    upperSkin,
+                    mask);
+
+            
+            Imgproc.GaussianBlur(mask,
+                    mask,
+                    new Size(7, 7),
+                    0);
+
+            
+            Mat kernel =
+                    Imgproc.getStructuringElement(
+                            Imgproc.MORPH_ELLIPSE,
+                            new Size(5, 5));
+
+            Imgproc.morphologyEx(mask,
+                    mask,
+                    Imgproc.MORPH_OPEN,
+                    kernel);
+
+            Imgproc.morphologyEx(mask,
+                    mask,
+                    Imgproc.MORPH_CLOSE,
+                    kernel);
+
+            
+            List<MatOfPoint> contours =
+                    new ArrayList<>();
+
+            Imgproc.findContours(
+                    mask,
+                    contours,
+                    new Mat(),
+                    Imgproc.RETR_EXTERNAL,
+                    Imgproc.CHAIN_APPROX_SIMPLE);
+
+            if (contours.size() > 0) {
+
+                
+                double maxArea = 0;
+
+                MatOfPoint largestContour =
+                        contours.get(0);
+
+                for (MatOfPoint contour : contours) {
+
+                    double area =
+                            Imgproc.contourArea(contour);
+
+                    if (area > maxArea) {
+
+                        maxArea = area;
+                        largestContour = contour;
+                    }
+                }
+
+                
+                if (maxArea > 8000) {
+
+                   
+                    Rect rect =
+                            Imgproc.boundingRect(
+                                    largestContour);
+
+                    
+                    int cx =
+                            rect.x + rect.width / 2;
+
+                    int cy =
+                            rect.y + rect.height / 2;
+
+                    
+
+                    int frameWidth = frame.cols();
+                    int frameHeight = frame.rows();
+
+                    int margin = 80;
+
+                    
+                    cx = Math.max(margin,
+                            Math.min(cx,
+                                    frameWidth - margin));
+
+                    cy = Math.max(margin,
+                            Math.min(cy,
+                                    frameHeight - margin));
+
+                    
+                    int targetX =
+                            (cx - margin) * screenWidth
+                                    / (frameWidth - 2 * margin);
+
+                    
+                    int targetY =
+                            (cy - margin) * screenHeight
+                                    / (frameHeight - 2 * margin);
+
+                   
+
+                    smoothX =
+                            (smoothX * 9 + targetX) / 10;
+
+                    smoothY =
+                            (smoothY * 9 + targetY) / 10;
+
+                    
+                    robot.mouseMove(smoothX, smoothY);
+
+                    
+
+                    long currentTime =
+                            System.currentTimeMillis();
+
+                    
+                    if (rect.width < 100 &&
+                            rect.height < 100 &&
+                            currentTime - lastClickTime > 1000) {
+
+                        robot.mousePress(
+                                InputEvent.BUTTON1_DOWN_MASK);
+
+                        robot.mouseRelease(
+                                InputEvent.BUTTON1_DOWN_MASK);
+
+                        System.out.println("CLICK");
+
+                        lastClickTime = currentTime;
+
+                        Thread.sleep(500);
+                    }
+
+                    
+
+                    
+                    if (rect.width < 150) {
+
+                        
+                        if (cy < frame.rows() / 3) {
+
+                            robot.mouseWheel(-1);
+
+                            System.out.println("SCROLL UP");
+
+                            Thread.sleep(100);
+                        }
+
+                        
+                        else if (cy >
+                                (frame.rows() * 2 / 3)) {
+
+                            robot.mouseWheel(1);
+
+                            System.out.println("SCROLL DOWN");
+
+                            Thread.sleep(100);
+                        }
+                    }
+
+                    
+                    Imgproc.rectangle(
+                            frame,
+                            new Point(rect.x, rect.y),
+                            new Point(rect.x + rect.width,
+                                    rect.y + rect.height),
+                            new Scalar(0, 255, 0),
+                            2);
+
+                   
+                    Imgproc.circle(
+                            frame,
+                            new Point(cx, cy),
+                            8,
+                            new Scalar(255, 0, 0),
+                            -1);
+                }
+            }
+
+           
+            HighGui.imshow(
+                    "Virtual Mouse Gesture",
+                    frame);
+
+            
+            if (HighGui.waitKey(1) == 27)
+                break;
+        }
+
+        
+        camera.release();
+
+        
+        HighGui.destroyAllWindows();
+
+        System.exit(0);
+    }
+}
